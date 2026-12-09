@@ -1,0 +1,120 @@
+name: cooking-agent
+
+services:
+  # ---------- API：FastAPI + LangGraph + CP-SAT + ChromaDB(嵌入式) ----------
+  api:
+    build: ./backend
+    container_name: cooking-api
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DATABASE_URL: mysql+pymysql://cooking:${MYSQL_PASSWORD:?set MYSQL_PASSWORD}@mysql:3306/cooking?charset=utf8mb4
+      EMBED_BACKEND: ollama
+      REQUIRE_EMBED_MODEL: "1"
+      OLLAMA_URL: http://ollama:11434
+      EMBED_MODEL: ${EMBED_MODEL:-bge-m3}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+      LLM_BACKEND: ${LLM_BACKEND:-auto}
+      LLM_WARMUP: ${LLM_WARMUP:-1}
+      NOTIFY_LLM_POLISH: ${NOTIFY_LLM_POLISH:-0}
+      INLINE_LONG_MARINATE: ${INLINE_LONG_MARINATE:-0}
+      ADVANCE_PREP_THRESHOLD_MIN: ${ADVANCE_PREP_THRESHOLD_MIN:-120}
+      SOLVER_WORKERS: ${SOLVER_WORKERS:-2}
+      SOLVER_TIME_LIMIT_S: ${SOLVER_TIME_LIMIT_S:-5}
+      PHASE2_SLACK_MIN: ${PHASE2_SLACK_MIN:-0}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
+      AUTH_ENABLED: ${AUTH_ENABLED:-0}
+      AUTH_USERNAME: ${AUTH_USERNAME:-team}
+      AUTH_PASSWORD_HASH: ${AUTH_PASSWORD_HASH:-}
+      LLM_OLLAMA_MODEL: ${LLM_OLLAMA_MODEL:-qwen2.5:3b-instruct}
+      CHROMA_DIR: /chroma
+      DATA_DIR: /data
+      WEB_DIR: /web
+    volumes:
+      - ./data:/data:ro
+      - ./web:/web:ro
+      - chroma_data:/chroma
+    depends_on:
+      mysql:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/api/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15m
+
+  # ---------- MySQL：业务库（自动建表） ----------
+  mysql:
+    image: mysql:8.4
+    container_name: cooking-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: cooking
+      MYSQL_USER: cooking
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql_data:/var/lib/mysql
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "cooking", "-p${MYSQL_PASSWORD:?set MYSQL_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ---------- Ollama：中文向量模型 bge-m3（Docker 镜像拉取） ----------
+  ollama:
+    image: ollama/ollama:latest
+    container_name: cooking-ollama
+    volumes:
+      - ollama_models:/root/.ollama
+    environment:
+      OLLAMA_KEEP_ALIVE: 24h
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "ollama", "ls"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # ---------- 一次性初始化：拉取中文嵌入模型 + 本地对话模型 ----------
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint:
+      - sh
+      - -c
+      - |
+        for model in "${EMBED_MODEL:-bge-m3}" "${LLM_OLLAMA_MODEL:-qwen2.5:3b-instruct}"; do
+          if ollama show "$$model" >/dev/null 2>&1; then
+            echo "model already available: $$model"
+            continue
+          fi
+          attempt=1
+          until ollama pull "$$model"; do
+            if [ "$$attempt" -ge 5 ]; then exit 1; fi
+            attempt=$$((attempt + 1))
+            sleep 10
+          done
+        done
+        echo 'models ready'
+    restart: "no"
+
+volumes:
+  mysql_data:
+  ollama_models:
+  chroma_data:

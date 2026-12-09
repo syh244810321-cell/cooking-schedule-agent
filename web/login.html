@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · 智能烹饪调度 Agent</title>
+<link rel="stylesheet" href="/style.css?v=1.15">
+<link rel="stylesheet" href="/workbench.css?v=1.15">
+</head>
+<body class="login-page">
+<div class="login-brand"><span class="brand-mark" aria-hidden="true">C</span><span>智能烹饪调度 Agent</span></div>
+<main class="login-layout">
+  <section class="login-story" aria-labelledby="coverTitle">
+    <p class="login-eyebrow">让多菜烹饪，有序发生</p>
+    <h1 id="coverTitle">一桌好菜，<br>恰好同时完成。</h1>
+    <p class="login-description">从选菜到排程，从执行到动态调整。<br>把厨房里的每一步，安排得更从容。</p>
+    <div class="login-features"><span>多菜协同</span><span>约束优化</span><span>动态重排</span></div>
+  </section>
+  <section class="login-card" aria-labelledby="loginTitle">
+    <p class="login-eyebrow">欢迎回来</p>
+    <h2 id="loginTitle">登录烹饪工作台</h2>
+    <p class="login-intro">使用你的账号，继续烹饪规划与执行。</p>
+    <form id="loginForm">
+      <label for="username">账号</label>
+      <input id="username" name="username" autocomplete="username" value="admin" required maxlength="128" spellcheck="false">
+      <label for="password">密码</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" aria-describedby="loginMessage">
+      <label class="password-toggle"><input id="showPassword" type="checkbox">显示密码</label>
+      <p id="loginMessage" class="login-message" role="status" aria-live="polite"></p>
+      <button id="btnLogin" class="primary" type="submit">登录工作台 <span aria-hidden="true">→</span></button>
+    </form>
+    <p class="login-note">登录有效期 24 小时 · 计划随账号保存<br>新成员账号由团队管理员创建</p>
+  </section>
+</main>
+<footer class="login-footer">智能烹饪调度 Agent · 多菜协同</footer>
+<script src="/login.js?v=1.15"></script>
+</body>
+</html>

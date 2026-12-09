@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>智能烹饪调度 Agent · 多菜协同</title>
+<link rel="stylesheet" href="style.css?v=1.15">
+<link rel="stylesheet" href="workbench.css?v=1.15">
+<link rel="stylesheet" href="workspace.css?v=2.4">
+</head>
+<body class="workbench-page">
+<a class="skip-link" href="#content">跳转到烹饪工作台</a>
+<header>
+  <div class="brand">
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 40 40" fill="none"><path d="M8 17h24v9a8 8 0 0 1-8 8h-8a8 8 0 0 1-8-8v-9ZM5 21h3m24 0h3M12 13h16M20 9v4M15 6V3m10 3V3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    <div>
+      <h1>智能烹饪调度 <span>Agent</span></h1>
+      <p class="sub">多菜并行规划 · CP-SAT 约束优化 · 动态重排与精准通知 <span id="engineTag"></span></p>
+    </div>
+  </div>
+  <nav aria-label="工作台视图">
+    <button id="viewPlan" class="tab active" data-tab="plan" aria-pressed="true">排程甘特图</button>
+    <button id="viewExec" class="tab" data-tab="exec" aria-pressed="false">执行演示</button>
+    <span id="accountTools" class="account-tools hidden"><span id="accountName"></span><button id="btnLogout">退出登录</button></span>
+  </nav>
+</header>
+
+<main>
+  <!-- ============ 左侧：选菜与配置 ============ -->
+  <aside id="sidebar">
+    <section class="card">
+      <h2><span class="section-number">01</span> 选择菜谱 <span id="dishCount" class="badge">0/5</span></h2>
+      <p class="section-note">选择 3–5 道菜，点击菜名查看解析</p>
+      <div id="selectedDishes" class="selected-dishes" aria-live="polite"></div>
+      <div id="recipeOptions" hidden></div>
+      <input id="search" type="search" aria-label="搜索菜名或标签" placeholder="搜索菜名或标签（如 蒸 / 鱼 / 儿童）…">
+      <div id="dishList" class="dish-list"></div>
+    </section>
+
+    <section class="card">
+      <h2><span class="section-number">02</span> 厨房设备</h2>
+      <label>规划流程<select id="planningMode"><option value="contest" selected>原题流程</option><option value="extension">扩展试验</option></select></label>
+      <p id="modeNote" class="hint">使用原菜谱和现有一人基线；用于展示原题调度能力。</p>
+      <div class="cfg-grid">
+        <label>灶眼数量 <select id="burners"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+        <label>蒸烤箱层数 <select id="steamerLayers"><option>1</option><option selected>3</option><option>4</option></select></label>
+        <label>烤箱层数 <select id="ovenLayers"><option>1</option><option selected>2</option></select></label>
+        <label>下厨人数<select id="operatorCount"><option selected>1</option><option>2</option><option>3</option><option>4</option></select></label>
+        <label class="chk"><input type="checkbox" id="detailedHuman"> 计入取放与中途照看</label>
+        <label class="chk"><input type="checkbox" id="sharedSteam" checked> 同温可共享蒸烤箱</label>
+      </div>
+      <p class="operator-assumption" id="extensionNote" hidden>下厨人数与用餐人数分开；计划会分配到具体操作者。新增取放用时和中途照看位置是估计，可在步骤详情中核对。</p>
+    </section>
+
+    <section class="card">
+      <h2><span class="section-number">03</span> 规划就绪</h2>
+      <p id="selectionHint" class="section-note">选好菜单后，生成并行烹饪计划</p>
+      <button id="btnPlan" class="primary">生成烹饪排程</button>
+      <div id="eventActions" class="event-actions hidden">
+        <button id="btnEvent" class="ghost">临时加菜</button>
+        <button id="btnDelay" class="ghost">操作延迟</button>
+        <button id="btnFault" class="ghost">设备故障</button>
+      </div>
+      <p class="hint">官方测评接口：<code>POST /api/plan</code> · <a href="/docs" target="_blank">API 文档</a></p>
+    </section>
+  </aside>
+
+  <!-- ============ 右侧：甘特图 / 执行 ============ -->
+  <section id="content" tabindex="-1" aria-labelledby="workspaceTitle">
+    <div class="workspace-heading">
+      <div><p class="workspace-kicker">从菜单到上桌，每一步都有安排</p><h2 id="workspaceTitle">烹饪工作台</h2></div>
+      <span id="workspaceStatus" class="workspace-status" role="status">等待生成排程</span>
+    </div>
+    <!-- 甘特图 tab -->
+    <div id="tab-plan" class="tabpane active">
+      <div id="planMeta" class="card meta hidden" aria-live="polite"></div>
+      <section id="advancePrep" class="card hidden" aria-labelledby="advanceTitle"></section>
+      <div id="ganttWrap" class="card">
+        <div class="welcome">
+          <div class="welcome-intro">
+            <div><span class="intro-label">多菜并行 · 有序烹饪</span><h3>一桌好菜，<br>从一份好计划开始。</h3><p>协调设备与人工，把交错的烹饪步骤，<br class="desktop-break">安排成一条清晰的时间线。</p></div>
+            <button type="button" class="welcome-advisor" data-advisor-open aria-label="打开烹饪顾问" aria-controls="advisorModal" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-8 8H5l-4 3V11.5a9 9 0 1 1 19 0Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M7 10h8M7 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span><b>问问烹饪顾问</b><small>聊做法、替料和调味</small></span><span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="welcome-body">
+            <section class="quick-start" aria-labelledby="quickTitle">
+              <div class="section-heading"><h3 id="quickTitle">快速开始</h3><span>点击套餐，一键选菜</span></div>
+              <div class="preset-grid">
+                <button class="preset" data-names="家常鲈鱼,清蒸带鱼,香菜黄油烤明虾"><span class="preset-top"><span class="preset-index">01</span><span class="preset-count">3 道菜</span></span><b>经典三菜</b><span class="preset-desc">家常鲈鱼 · 清蒸带鱼 · 香菜黄油烤明虾</span><span class="preset-bottom">蒸烤协同<span aria-hidden="true">↗</span></span></button>
+                <button class="preset" data-names="家常鲈鱼,蒜蓉粉丝蒸扇贝,豆豉蒸腐竹,银鱼蒸蛋"><span class="preset-top"><span class="preset-index">02</span><span class="preset-count">4 道菜</span></span><b>蒸蒸日上</b><span class="preset-desc">鲈鱼 · 扇贝 · 腐竹 · 银鱼蒸蛋</span><span class="preset-bottom">同温合蒸<span aria-hidden="true">↗</span></span></button>
+                <button class="preset" data-names="草莓蛋挞,鸡蛋黄油饼干,玛格丽特"><span class="preset-top"><span class="preset-index">03</span><span class="preset-count">3 道菜</span></span><b>烘焙下午茶</b><span class="preset-desc">草莓蛋挞 · 黄油饼干 · 玛格丽特</span><span class="preset-bottom">烤箱排程<span aria-hidden="true">↗</span></span></button>
+                <button class="preset" data-names="竹荪排骨汤,香烤排骨,家常鲈鱼,立夏饭,蒜蓉粉丝烤茄子"><span class="preset-top"><span class="preset-index">04</span><span class="preset-count">5 道菜</span></span><b>全家福</b><span class="preset-desc">汤 · 排骨 · 鲈鱼 · 立夏饭 · 烤茄子</span><span class="preset-bottom">全设备协同<span aria-hidden="true">↗</span></span></button>
+              </div>
+            </section>
+            <section class="workflow-guide" aria-labelledby="flowTitle">
+              <div class="section-heading"><h3 id="flowTitle">从选菜到复盘</h3></div>
+              <ol class="w-steps"><li><b>选菜与解析</b><span>查看动作、时长与前置关系</span></li><li><b>生成并行排程</b><span>统筹设备、层位与人工占用</span></li><li><b>准备采购清单</b><span>按荤菜、素菜和调味分类</span></li><li><b>执行与动态调整</b><span>查看提醒，处理加菜、延迟和故障</span></li><li><b>回看烹饪报告</b><span>核对完成进度与执行情况</span></li></ol>
+              <p class="guide-note">规划耗时与同出锅差<br>以本次运行结果为准</p>
+            </section>
+          </div>
+          <section class="arch" aria-labelledby="archTitle"><div class="section-heading"><h3 id="archTitle">计划是怎样生成的</h3><a href="/docs" target="_blank" rel="noopener">查看接口文档 ↗</a></div><div class="arch-flow"><div class="arch-node"><span>01</span><b>菜谱与知识</b><small>菜谱库 · RAG 检索</small></div><div class="arch-node"><span>02</span><b>步骤结构化</b><small>动作 · 温度 · 前置关系</small></div><div class="arch-node"><span>03</span><b>约束优化</b><small>CP-SAT 协调资源</small></div><div class="arch-node"><span>04</span><b>执行与重排</b><small>提醒 · 突发事件处理</small></div><div class="arch-node"><span>05</span><b>完成与复盘</b><small>进度确认 · 烹饪报告</small></div></div></section>
+        </div>
+      </div>
+      <div id="eventResult" class="card hidden"></div>
+      <div id="shopList" class="card hidden">
+        <h2>🛒 采购清单 <span class="badge" id="shopCount"></span>
+          <button id="btnCopyList" class="mini">复制清单</button></h2>
+        <div id="shopBody" class="shop-body"></div>
+      </div>
+    </div>
+
+    <!-- 执行演示 tab -->
+    <div id="tab-exec" class="tabpane">
+      <div class="card exec-bar">
+        <button id="btnPlay" class="primary" disabled>▶ 开始执行</button>
+        <label class="chk">倍速
+          <select id="speed"><option value="10">×10</option><option value="30" selected>×30</option><option value="60">×60</option></select>
+        </label>
+        <div class="clock">计划时钟 <b id="clock">00:00</b> / <span id="clockTotal">--</span> <span id="donePct" class="badge">确认完成 0%</span></div>
+        <div class="progress"><div id="execProg"></div></div>
+        <button id="btnReport" class="ghost slim hidden">📋 烹饪报告</button>
+      </div>
+      <div class="exec-grid">
+        <div id="execGantt" class="card"><p class="empty">先在「排程甘特图」中选择菜单并生成计划，<br>再回到这里开始执行演示。</p></div>
+        <div id="notifFeed" class="card"><h2>🔔 通知流</h2><div id="notifList"><p class="empty">开始执行后，通知将按时间精准推送</p></div></div>
+      </div>
+      <div id="execReport" class="card hidden"></div>
+    </div>
+  </section>
+</main>
+
+<div id="advisorModal" class="modal hidden advisor-overlay">
+  <div class="modal-card advisor-drawer" role="dialog" aria-modal="true" aria-labelledby="advisorDrawerTitle" tabindex="-1">
+    <div class="advisor-drawer-header"><h2 id="advisorDrawerTitle">烹饪顾问</h2><button type="button" class="ws-button" data-advisor-close aria-label="收起烹饪顾问">收起 <span aria-hidden="true">×</span></button></div>
+    <section id="cookingAdvice" class="card"></section>
+  </div>
+</div>
+
+<div id="modal" class="modal hidden">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="菜谱与烹饪详情">
+    <div id="modalBody"></div>
+    <button id="modalClose" class="ghost">关闭</button>
+  </div>
+</div>
+
+<div id="eventModal" class="modal hidden">
+  <div class="modal-card event-modal" role="dialog" aria-modal="true" aria-labelledby="eventTitle">
+    <h2 id="eventTitle">突发事件</h2>
+    <p class="hint">事件发生时间按当前计划的相对分钟填写；重排后会保留已确认完成的步骤。</p>
+    <form id="eventForm">
+      <label>发生于第几分钟 <input id="eventNow" type="number" min="0" step="1" required></label>
+      <label id="eventNameWrap">新增菜名 <input id="eventName" list="eventRecipes" placeholder="例如：排骨焖饭"></label>
+      <datalist id="eventRecipes"></datalist>
+      <label id="eventAdvanceWrap" class="hidden prep-confirm"><input id="eventAdvanceReady" type="checkbox">若新增菜需要长时冷藏、冷冻或腌制，我确认已提前完成。</label>
+      <label id="eventMinutesWrap" class="hidden">持续分钟数 <input id="eventMinutes" type="number" min="1" step="1" value="3"></label>
+      <label id="eventDeviceWrap" class="hidden">故障设备 <select id="eventDevice"><option value="烤箱">烤箱</option><option value="蒸箱">蒸箱</option><option value="灶具">灶具</option><option value="冰箱">冰箱</option><option value="烟机">烟机</option><option value="洗碗机">洗碗机</option><option value="净咖一体机">净咖一体机</option></select></label>
+      <p id="eventError" class="form-error hidden" role="alert"></p>
+      <div class="dialog-actions"><button type="button" id="eventCancel" class="ghost">取消</button><button type="submit" id="eventSubmit" class="primary">确认重排</button></div>
+    </form>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<footer>宁波方太厨具 · 智能烹饪调度 Agent（题目 多菜协同） · Python/FastAPI/LangGraph/ChromaDB/CP-SAT</footer>
+<script src="app.js?v=2.3"></script>
+<script src="recipe-options.js?v=1.1"></script>
+<script src="cooking-chat.js?v=1.0"></script>
+<script src="cooking-advice.js?v=3.2"></script>
+<script src="workspace.js?v=2.4"></script>
+</body>
+</html>
